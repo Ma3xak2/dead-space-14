@@ -88,35 +88,35 @@ namespace Content.Shared.DeadSpace.Body.Limbs;
 
 public sealed partial class LimbWoundSystem : EntitySystem
 {
-    [Dependency] private readonly IConfigurationManager _cfg = default!;
-    [Dependency] private readonly ActionBlockerSystem _blocker = default!;
-    [Dependency] private readonly IGameTiming _timing = default!;
-    [Dependency] private readonly IPrototypeManager _proto = default!;
-    [Dependency] private readonly IRobustRandom _random = default!;
-    [Dependency] private readonly INetManager _net = default!;
-    [Dependency] private readonly BlindableSystem _blind = default!;
-    [Dependency] private readonly SharedCombatModeSystem _combat = default!;
-    [Dependency] private readonly DamageableSystem _damage = default!;
-    [Dependency] private readonly InventorySystem _inventory = default!;
-    [Dependency] private readonly MobStateSystem _mobs = default!;
-    [Dependency] private readonly MobThresholdSystem _thresholds = default!;
-    [Dependency] private readonly MovementSpeedModifierSystem _movement = default!;
-    [Dependency] private readonly SharedBodySystem _body = default!;
-    [Dependency] private readonly BloodstreamSystem _bloodstream = default!;
-    [Dependency] private readonly SharedContainerSystem _containers = default!;
-    [Dependency] private readonly SharedDoAfterSystem _doAfter = default!;
-    [Dependency] private readonly SharedGunSystem _guns = default!;
-    [Dependency] private readonly SharedHandsSystem _hands = default!;
-    [Dependency] private readonly SharedHumanoidAppearanceSystem _humanoid = default!;
-    [Dependency] private readonly SharedMeleeWeaponSystem _melee = default!;
-    [Dependency] private readonly SharedPopupSystem _popup = default!;
-    [Dependency] private readonly SharedTransformSystem _transform = default!;
-    [Dependency] private readonly StandingStateSystem _standing = default!;
-    [Dependency] private readonly StatusEffectsSystem _status = default!;
-    [Dependency] private readonly ThrowingSystem _throwing = default!;
-    [Dependency] private readonly LimbImplantSystem _implants = default!;
-    [Dependency] private readonly Robust.Shared.Audio.Systems.SharedAudioSystem _audio = default!;
-    [Dependency] private readonly ISharedAdminLogManager _adminLog = default!;
+    [Dependency] private IConfigurationManager _cfg = default!;
+    [Dependency] private ActionBlockerSystem _blocker = default!;
+    [Dependency] private IGameTiming _timing = default!;
+    [Dependency] private IPrototypeManager _proto = default!;
+    [Dependency] private IRobustRandom _random = default!;
+    [Dependency] private INetManager _net = default!;
+    [Dependency] private BlindableSystem _blind = default!;
+    [Dependency] private SharedCombatModeSystem _combat = default!;
+    [Dependency] private DamageableSystem _damage = default!;
+    [Dependency] private InventorySystem _inventory = default!;
+    [Dependency] private MobStateSystem _mobs = default!;
+    [Dependency] private MobThresholdSystem _thresholds = default!;
+    [Dependency] private MovementSpeedModifierSystem _movement = default!;
+    [Dependency] private SharedBodySystem _body = default!;
+    [Dependency] private BloodstreamSystem _bloodstream = default!;
+    [Dependency] private SharedContainerSystem _containers = default!;
+    [Dependency] private SharedDoAfterSystem _doAfter = default!;
+    [Dependency] private SharedGunSystem _guns = default!;
+    [Dependency] private SharedHandsSystem _hands = default!;
+    [Dependency] private SharedHumanoidAppearanceSystem _humanoid = default!;
+    [Dependency] private SharedMeleeWeaponSystem _melee = default!;
+    [Dependency] private SharedPopupSystem _popup = default!;
+    [Dependency] private SharedTransformSystem _transform = default!;
+    [Dependency] private StandingStateSystem _standing = default!;
+    [Dependency] private StatusEffectsSystem _status = default!;
+    [Dependency] private ThrowingSystem _throwing = default!;
+    [Dependency] private LimbImplantSystem _implants = default!;
+    [Dependency] private Robust.Shared.Audio.Systems.SharedAudioSystem _audio = default!;
+    [Dependency] private ISharedAdminLogManager _adminLog = default!;
 
     private EntityUid? _cause;
 
@@ -126,7 +126,6 @@ public sealed partial class LimbWoundSystem : EntitySystem
 
     private readonly Dictionary<string, int> _fields = new();
     private readonly bool[] _fireBlocked = new bool[LimbWoundRules.BodyZoneCount];
-    private readonly float[] _wornBefore = new float[LimbWoundRules.BodyZoneCount];
     private readonly HashSet<EntityUid> _legless = new();
 
     private const SlotFlags Worn = SlotFlags.WITHOUT_POCKET;
@@ -243,13 +242,26 @@ public sealed partial class LimbWoundSystem : EntitySystem
             Dirty(uid, limbs);
         }
 
+        if (!limbs.Bleeds)
+        {
+            var zeroed = false;
+            for (var i = 0; i < zones.Length; i++)
+            {
+                if (zones[i].Bleed <= 0f)
+                    continue;
+
+                zones[i].Bleed = 0f;
+                zeroed = true;
+            }
+
+            if (zeroed)
+                Dirty(uid, limbs);
+        }
+
         var bleed = BleedTotal(uid, limbs);
-        LostShares(limbs, _wornBefore);
         if (!Machine(uid) && LimbWoundRules.DrainBleed(zones, limbs.TorsoPool))
             Dirty(uid, limbs);
         ApplyLife(uid, limbs);
-        if (RuptureWorn(uid, limbs, _wornBefore))
-            Dirty(uid, limbs);
         var failure = LimbOrganRules.Tick(CollectionsMarshal.AsSpan(limbs.Organs));
         if (_mobs.IsCritical(uid))
             failure = failure with { Asphyxiation = failure.Asphyxiation + LimbWoundRules.CritAir };
@@ -383,7 +395,7 @@ public sealed partial class LimbWoundSystem : EntitySystem
         if (LimbWoundRules.IsSmall(strike.Zone))
         {
             var dummy = span[LimbWoundRules.Index(LimbZone.Head)];
-            var small = LimbWoundRules.Apply(ref dummy, strike, limbs.Soft);
+            var small = LimbWoundRules.Apply(ref dummy, strike, limbs.Soft, limbs.Bleeds);
             if (small.Applied)
                 ApplySmallToHead(span, strike);
             ApplyOrgans(uid, limbs, strike, small, ready);
@@ -395,7 +407,13 @@ public sealed partial class LimbWoundSystem : EntitySystem
         var index = LimbWoundRules.Index(strike.Zone);
         ref var state = ref span[index];
         var boneBefore = state.Bone;
-        var result = LimbWoundRules.Apply(ref state, strike, limbs.Soft);
+        var deadBefore = LimbWoundRules.DeadLimb(strike.Zone, state);
+        var result = LimbWoundRules.Apply(ref state, strike, limbs.Soft, limbs.Bleeds);
+        if (!deadBefore && LimbWoundRules.DeadLimb(strike.Zone, state))
+        {
+            limbs.KilledZone = strike.Zone;
+            limbs.KilledTime = _timing.CurTime;
+        }
         ApplyOrgans(uid, limbs, strike, result, ready);
         var pelletSevered = ApplyPelletSever(uid, limbs, strike);
         Dirty(uid, limbs);
@@ -456,7 +474,7 @@ public sealed partial class LimbWoundSystem : EntitySystem
                 return true;
         }
 
-        return OrganBleeds(limbs, LimbOrgan.Heart);
+        return false;
     }
 
     public bool StopOneBleed(EntityUid uid, LimbBodyComponent? limbs = null)
@@ -484,12 +502,6 @@ public sealed partial class LimbWoundSystem : EntitySystem
             zones[best].Bleed = 0f;
             Dirty(uid, limbs);
             RefreshActive(uid, limbs);
-            return true;
-        }
-
-        if (StopOrganBleed(limbs, LimbOrgan.Heart))
-        {
-            Dirty(uid, limbs);
             return true;
         }
 
@@ -1126,6 +1138,8 @@ public sealed partial class LimbWoundSystem : EntitySystem
 
         args.FireRate *= LimbWoundRules.AimFireRate;
         args.AngleIncrease *= LimbWoundRules.AimSpread;
+        // Narrow both ends of the spread, or a gun whose minimum is close to its maximum ends up with min > max.
+        args.MinAngle *= LimbWoundRules.AimSpread;
         args.MaxAngle *= LimbWoundRules.AimSpread;
     }
 
@@ -1178,6 +1192,10 @@ public sealed partial class LimbWoundSystem : EntitySystem
         EnsureZones(limbs);
         var index = LimbWoundRules.Index(zone);
         if ((uint) index >= (uint) limbs.Zones.Count || !LimbWoundRules.DeadLimb(zone, limbs.Zones[index]))
+            return;
+
+        // The blow that killed the limb still lands on the body; only hits on an already dead limb are absorbed.
+        if (limbs.KilledZone == zone && limbs.KilledTime == _timing.CurTime)
             return;
 
         var kept = new DamageSpecifier();
@@ -1318,9 +1336,11 @@ public sealed partial class LimbWoundSystem : EntitySystem
         ent.Comp.Burn = profile.Burn;
         ent.Comp.LiquidSever = profile.LiquidSever;
         ent.Comp.Soft = profile.Soft;
+        ent.Comp.Bleeds = profile.Bleeds;
         ent.Comp.Plant = profile.Plant;
         ent.Comp.HeadVital = profile.HeadVital;
         ent.Comp.HasEars = profile.Ears;
+        ent.Comp.HasJaw = profile.Jaw;
         Dirty(ent);
         _implants.EnsureSlots(ent.Owner);
     }
@@ -1367,6 +1387,15 @@ public sealed partial class LimbWoundSystem : EntitySystem
         }
         else if (life == LimbLife.Crit && args.State == MobState.Alive)
             args.State = MobState.Critical;
+        // DS14: out of a limb crit only once the torso has really mended, not the moment it ticks past zero,
+        // or regenerating bodies (necromorphs) drop and rise every second.
+        else if (ent.Comp.LimbCrit && args.State == MobState.Alive && !TorsoMended(ent.Comp))
+            args.State = MobState.Critical;
+    }
+
+    private static bool TorsoMended(LimbBodyComponent limbs)
+    {
+        return limbs.Zones[LimbWoundRules.Index(LimbZone.Torso)].Health >= LimbWoundRules.CritRecoverTorso;
     }
 
     private bool InStasis(EntityUid uid)
@@ -1430,9 +1459,11 @@ public sealed partial class LimbWoundSystem : EntitySystem
         ent.Comp.Burn = profile.Burn;
         ent.Comp.LiquidSever = profile.LiquidSever;
         ent.Comp.Soft = profile.Soft;
+        ent.Comp.Bleeds = profile.Bleeds;
         ent.Comp.Plant = profile.Plant;
         ent.Comp.HeadVital = profile.HeadVital;
         ent.Comp.HasEars = profile.Ears;
+        ent.Comp.HasJaw = profile.Jaw;
     }
 
     private void RestoreParts(EntityUid body)
@@ -1695,6 +1726,7 @@ public sealed partial class LimbWoundSystem : EntitySystem
         var count = Math.Min(zones.Length, LimbWoundRules.BodyZoneCount);
         var worn = new float[LimbWoundRules.BodyZoneCount];
         LostShares(ent.Comp, worn);
+        var mech = new bool[LimbWoundRules.BodyZoneCount];
         var heat = new float[count];
         var pierce = new float[count];
         var blunt = new float[count];
@@ -1732,7 +1764,11 @@ public sealed partial class LimbWoundSystem : EntitySystem
                 if (zones[i].Severed)
                     continue;
 
-                if (LimbWoundRules.ApplyBlast(ref zones[i], heat[i] * ent.Comp.Burn * share, pierce[i] * wound * share, blunt[i] * wound * share, slash[i] * wound * share, ent.Comp.Soft))
+                if (LimbWoundRules.ApplyBlast(ref zones[i], heat[i] * ent.Comp.Burn * share, pierce[i] * wound * share, blunt[i] * wound * share, slash[i] * wound * share, ent.Comp.Soft, ent.Comp.Bleeds))
+                    changed = true;
+
+                // DS14: a blast is incoming damage like any hit - it can crack a worn limb, or break a cracked one
+                if (!ent.Comp.Soft && !zones[i].Severed && LimbWoundRules.RollCrack(ref zones[i], worn[i], _random.NextFloat()))
                     changed = true;
 
                 if (caustic[i] > 0f || other[i] > 0f)
@@ -1742,6 +1778,7 @@ public sealed partial class LimbWoundSystem : EntitySystem
                 }
 
                 var zoneDamage = heat[i] + pierce[i] + blunt[i] + slash[i] + caustic[i] + other[i];
+                mech[i] = pierce[i] > 0f || blunt[i] > 0f || slash[i] > 0f;
                 if (LimbWoundRules.TryBlastSever(args.Distance, BlastBlocked(ent, (LimbZone) i), _random.NextFloat(), (LimbZone) i, zoneDamage))
                     sever.Add((LimbZone) i);
             }
@@ -1766,7 +1803,7 @@ public sealed partial class LimbWoundSystem : EntitySystem
         if (!changed)
             return;
 
-        RuptureWorn(ent.Owner, ent.Comp, worn);
+        RuptureWorn(ent.Owner, ent.Comp, worn, mech);
         Dirty(ent);
         ApplyLife(ent.Owner, ent.Comp);
         RefreshActive(ent.Owner, ent.Comp);
@@ -2128,7 +2165,7 @@ public sealed partial class LimbWoundSystem : EntitySystem
         }
     }
 
-    private bool RuptureWorn(EntityUid uid, LimbBodyComponent limbs, float[] before)
+    private bool RuptureWorn(EntityUid uid, LimbBodyComponent limbs, float[] before, bool[] mechanical)
     {
         EnsureZones(limbs);
         var zones = CollectionsMarshal.AsSpan(limbs.Zones);
@@ -2136,11 +2173,13 @@ public sealed partial class LimbWoundSystem : EntitySystem
         var any = false;
         for (var i = 0; i < count; i++)
         {
-            if (zones[i].Severed || before[i] >= LimbOrganRules.RuptureShare)
+            if (zones[i].Severed || !LimbOrganRules.ShouldRupture(before[i]))
                 continue;
 
-            var zone = (LimbZone) i;
-            any |= RuptureIf(uid, limbs, zone, LimbWoundRules.LostShare(zones[i], LimbWoundRules.HealthFor(zone, limbs)));
+            if (i >= mechanical.Length || !mechanical[i])
+                continue;
+
+            any |= RuptureIf(uid, limbs, (LimbZone) i, before[i]);
         }
 
         return any;
@@ -2148,7 +2187,7 @@ public sealed partial class LimbWoundSystem : EntitySystem
 
     private bool RuptureIf(EntityUid uid, LimbBodyComponent limbs, LimbZone zone, float lost)
     {
-        if (lost < LimbOrganRules.RuptureShare || !LimbWoundRules.IsBody(zone))
+        if (!LimbWoundRules.IsBody(zone) || !LimbOrganRules.ShouldRupture(lost))
             return false;
 
         EnsureOrgans(limbs);
@@ -2157,7 +2196,28 @@ public sealed partial class LimbWoundSystem : EntitySystem
         var heart = (int) LimbOrgan.Heart;
         var brainWas = (uint) brain < (uint) organs.Length && organs[brain].Ruptured;
         var heartWas = (uint) heart < (uint) organs.Length && organs[heart].Ruptured;
-        var eyes = LimbOrganRules.RuptureHome(organs, limbs.Present, zone, lost);
+        var chance = new LimbOrganRuptureChanceEvent(zone);
+        RaiseLocalEvent(uid, ref chance);
+        var before = RupturedMask(organs);
+        var eyes = chance.Boosted == LimbOrganMask.None || chance.Multiplier == 1f
+            ? LimbOrganRules.RuptureHome(organs, limbs.Present, zone, LimbOrganRules.RuptureChance, _random.NextFloat(), _random.NextFloat())
+            : LimbOrganRules.RuptureHome(organs, limbs.Present, zone, LimbOrganRules.RuptureChance, _random.NextFloat(), chance.Boosted, chance.Multiplier);
+        var burst = RupturedMask(organs) & ~before;
+        if (burst != LimbOrganMask.None)
+        {
+            var ruptured = new LimbOrgansRupturedEvent(burst);
+            RaiseLocalEvent(uid, ref ruptured);
+            var regrow = ruptured.Regrow & burst;
+            for (var i = 0; i < organs.Length && i < LimbOrganRules.Count; i++)
+            {
+                if ((regrow & (LimbOrganMask) (1 << i)) != 0)
+                    organs[i] = default;
+            }
+
+            if ((regrow & LimbOrganMask.Eyes) != 0)
+                eyes = 0;
+        }
+
         var brainNow = (uint) brain < (uint) organs.Length && organs[brain].Ruptured;
         var heartNow = (uint) heart < (uint) organs.Length && organs[heart].Ruptured;
         if (eyes > 0 && TryComp<BlindableComponent>(uid, out var blind))
@@ -2170,6 +2230,50 @@ public sealed partial class LimbWoundSystem : EntitySystem
         }
 
         return eyes > 0 || !brainWas && brainNow || !heartWas && heartNow;
+    }
+
+    private static LimbOrganMask RupturedMask(ReadOnlySpan<LimbOrganState> organs)
+    {
+        var mask = LimbOrganMask.None;
+        for (var i = 0; i < organs.Length && i < LimbOrganRules.Count; i++)
+        {
+            if (organs[i].Ruptured)
+                mask |= (LimbOrganMask) (1 << i);
+        }
+
+        return mask;
+    }
+
+    /// <summary>
+    /// Ruptured organs of the body, for systems that bring organs back later.
+    /// </summary>
+    public LimbOrganMask GetRupturedOrgans(EntityUid body, LimbBodyComponent? limbs = null)
+    {
+        if (!Resolve(body, ref limbs, false))
+            return LimbOrganMask.None;
+
+        EnsureOrgans(limbs);
+        return RupturedMask(CollectionsMarshal.AsSpan(limbs.Organs));
+    }
+
+    /// <summary>
+    /// Swaps a ruptured organ for a whole one: no damage, no rupture, no bleeding.
+    /// </summary>
+    public bool RegrowOrgan(EntityUid body, LimbOrgan organ, LimbBodyComponent? limbs = null)
+    {
+        if (!Resolve(body, ref limbs, false))
+            return false;
+
+        EnsureOrgans(limbs);
+        var index = (int) organ;
+        if ((uint) index >= (uint) limbs.Organs.Count || !limbs.Organs[index].Ruptured)
+            return false;
+
+        limbs.Organs[index] = default;
+        Dirty(body, limbs);
+        ApplyLife(body, limbs);
+        RefreshActive(body, limbs);
+        return true;
     }
 
     private void FinishHit(EntityUid uid, LimbBodyComponent limbs, LimbStrike strike, LimbStrikeResult result)
@@ -2191,8 +2295,10 @@ public sealed partial class LimbWoundSystem : EntitySystem
                 RefreshPosture(uid, limbs);
             if (_net.IsServer && !limbs.Soft && !state.Severed)
                 LimbWoundRules.RollCrack(ref state, lost, _random.NextFloat());
-            if (_net.IsServer)
-                RuptureIf(uid, limbs, strike.Zone, LimbWoundRules.LostShare(state, LimbWoundRules.HealthFor(strike.Zone, limbs)));
+            if (_net.IsServer && !state.Severed
+                && LimbOrganRules.ShouldRupture(lost)
+                && strike.Mark is LimbMark.Edge or LimbMark.Point or LimbMark.Blunt)
+                RuptureIf(uid, limbs, strike.Zone, lost);
             Dirty(uid, limbs);
         }
 
@@ -2256,21 +2362,6 @@ public sealed partial class LimbWoundSystem : EntitySystem
         return (uint) index < (uint) limbs.Organs.Count && limbs.Organs[index].Missing;
     }
 
-    private void ReleaseOrganDeath(EntityUid uid, LimbBodyComponent limbs)
-    {
-        if (!_net.IsServer || VitalGone(limbs) || InStasis(uid))
-            return;
-
-        var head = HeadHealth(limbs);
-        var torso = limbs.Zones[LimbWoundRules.Index(LimbZone.Torso)].Health;
-        var life = LimbWoundRules.Life(head, torso);
-        var state = life == LimbLife.Dead ? MobState.Dead : life == LimbLife.Crit ? MobState.Critical : MobState.Alive;
-        if (state == MobState.Dead && HasComp<SurgeryMannequinComponent>(uid))
-            state = MobState.Critical;
-        _thresholds.SetCurrentThresholdState(uid, state);
-        _mobs.ChangeMobState(uid, state);
-    }
-
     private void ApplyLife(EntityUid uid, LimbBodyComponent limbs)
     {
         if (!_net.IsServer)
@@ -2284,15 +2375,7 @@ public sealed partial class LimbWoundSystem : EntitySystem
         }
 
         if (_mobs.IsDead(uid))
-        {
-            if (limbs.LimbDeath && !DeadByDamage(uid))
-            {
-                limbs.LimbDeath = false;
-                _mobs.UpdateMobState(uid);
-            }
-
             return;
-        }
 
         if (life == LimbLife.Crit)
         {
@@ -2304,6 +2387,9 @@ public sealed partial class LimbWoundSystem : EntitySystem
 
         if (limbs.LimbCrit && _mobs.IsCritical(uid))
         {
+            if (!TorsoMended(limbs))
+                return;
+
             limbs.LimbCrit = false;
             _mobs.UpdateMobState(uid);
         }
@@ -2336,17 +2422,9 @@ public sealed partial class LimbWoundSystem : EntitySystem
         _mobs.ChangeMobState(uid, MobState.Dead);
     }
 
-    private bool DeadByDamage(EntityUid uid)
-    {
-        return TryComp<MobThresholdsComponent>(uid, out var thresholds)
-            && TryComp<DamageableComponent>(uid, out var damage)
-            && (thresholds.CurrentThresholdState == MobState.Dead && !thresholds.AllowRevives
-                || _thresholds.TryGetThresholdForState(uid, MobState.Dead, out var dead, thresholds) && damage.TotalDamage >= dead.Value);
-    }
-
     private void NoteFace(EntityUid uid, LimbBodyComponent limbs, LimbStrike strike)
     {
-        if (strike.Zone == LimbZone.Mouth)
+        if (strike.Zone == LimbZone.Mouth && limbs.HasJaw)
         {
             var gain = strike.Amount * strike.WoundMultiplier;
             if (strike.Mark == LimbMark.Liquid)
@@ -2597,6 +2675,7 @@ public sealed partial class LimbWoundSystem : EntitySystem
         var pellet = false;
         var pelletSever = false;
         var roundBone = 0f;
+        float? roundEmbed = null;
         var roundOrgan = 1f;
         var roundBleed = 0f;
         if (tool is { } held)
@@ -2613,12 +2692,13 @@ public sealed partial class LimbWoundSystem : EntitySystem
                 pellet = round.Pellet;
                 pelletSever = round.Sever;
                 roundBone = round.Bone;
+                roundEmbed = round.Embed;
                 roundOrgan = round.Organ;
                 roundBleed = round.Bleed;
             }
         }
 
-        return new LimbStrike(zone, mark, amount, _random.NextFloat(), pierce, projectile, cover.Face, cover.Grip, cover.Ricochet, cover.ShieldBlocked, multiplier, aimed, cover.BehindArmor, _random.NextFloat(), distance, _random.NextFloat(), cut, liquid, ThroughArmor: throughArmor, Called: called ?? zone, Sharp: sharp, Pellet: pellet, PelletSever: pelletSever, RoundBone: roundBone, RoundOrgan: roundOrgan, RoundBleed: roundBleed, SeverChance: severChance, Harm: harm);
+        return new LimbStrike(zone, mark, amount, _random.NextFloat(), pierce, projectile, cover.Face, cover.Grip, cover.Ricochet, cover.ShieldBlocked, multiplier, aimed, cover.BehindArmor, _random.NextFloat(), distance, _random.NextFloat(), cut, liquid, ThroughArmor: throughArmor, Called: called ?? zone, Sharp: sharp, Pellet: pellet, PelletSever: pelletSever, RoundBone: roundBone, RoundEmbed: roundEmbed, RoundOrgan: roundOrgan, RoundBleed: roundBleed, SeverChance: severChance, Harm: harm);
     }
 
     private LimbCover Cover(EntityUid target, EntityUid attacker, LimbZone zone)
@@ -2900,14 +2980,11 @@ public sealed partial class LimbWoundSystem : EntitySystem
     private EntityUid? Holder(EntityUid item)
     {
         var parent = Transform(item).ParentUid;
-        while (parent.IsValid())
-        {
-            if (HasComp<LimbAimComponent>(parent))
-                return parent;
+        if (!parent.IsValid() || !HasComp<LimbAimComponent>(parent))
+            return null;
 
-            parent = Transform(parent).ParentUid;
-        }
-
+        if (_hands.IsHolding(parent, item))
+            return parent;
         return null;
     }
 
@@ -3033,7 +3110,7 @@ public readonly record struct LimbCover(bool Face, bool Ricochet, bool Grip, boo
 public record struct LimbArmorZoneEvent(HitscanRaycastFiredData Data);
 
 [Serializable, NetSerializable]
-public sealed class LimbAimSetEvent : EntityEventArgs
+public sealed partial class LimbAimSetEvent : EntityEventArgs
 {
     public bool Aiming;
 
@@ -3044,7 +3121,7 @@ public sealed class LimbAimSetEvent : EntityEventArgs
 }
 
 [Serializable, NetSerializable]
-public sealed class LimbZoneSetEvent : EntityEventArgs
+public sealed partial class LimbZoneSetEvent : EntityEventArgs
 {
     public LimbZone? Zone;
 

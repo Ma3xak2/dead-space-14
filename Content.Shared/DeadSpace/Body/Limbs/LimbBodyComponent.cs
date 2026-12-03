@@ -52,6 +52,9 @@ public sealed partial class LimbBodyComponent : Component
     public bool Soft;
 
     [DataField, AutoNetworkedField]
+    public bool Bleeds = true;
+
+    [DataField, AutoNetworkedField]
     public bool Plant;
 
     [DataField, AutoNetworkedField]
@@ -68,6 +71,9 @@ public sealed partial class LimbBodyComponent : Component
 
     [DataField, AutoNetworkedField]
     public bool HasEars = true;
+
+    [DataField, AutoNetworkedField]
+    public bool HasJaw = true;
 
     [DataField, AutoNetworkedField]
     public byte EyesGone;
@@ -89,6 +95,11 @@ public sealed partial class LimbBodyComponent : Component
     public LimbZone? FireOrigin;
 
     public TimeSpan FireOriginTime;
+
+    /// <summary>The limb that a strike killed this tick: that blow still reaches the body, later ones do not.</summary>
+    public LimbZone? KilledZone;
+
+    public TimeSpan KilledTime;
 
     public bool StrikeOpen;
 

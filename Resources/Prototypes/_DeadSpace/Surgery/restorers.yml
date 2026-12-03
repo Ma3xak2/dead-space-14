@@ -25,6 +25,7 @@
     state: syndicate
   - type: LimbRestorer
     charges: 4
+    maxCharges: 4
     prime: 4
     delay: 8
     selfDelay: 12
@@ -54,6 +55,7 @@
     state: necro
   - type: LimbRestorer
     charges: 2
+    maxCharges: 2
     prime: 6
     delay: 10
     selfDelay: 14
@@ -65,9 +67,6 @@
       path: /Audio/_DeadSpace/Necromorfs/marker_red.ogg
       params:
         volume: -8
-    cost:
-      types:
-        Cellular: 15
     heal:
     - Bleed
     - Fracture
@@ -94,6 +93,7 @@
     state: pirate
   - type: LimbRestorer
     charges: 2
+    maxCharges: 2
     prime: 5
     delay: 9
     selfDelay: 12
@@ -123,6 +123,7 @@
     state: ert
   - type: LimbRestorer
     charges: 6
+    maxCharges: 6
     prime: 3
     delay: 7
     allowSelf: false
@@ -162,6 +163,16 @@
     event: !type:LimbRestorerImplantEvent
 
 - type: entity
+  id: ActionLimbRestorerImplantRefill
+  parent: ActionLimbRestorerImplant
+  name: Rapid reconstruction
+  description: Fire the implant. Quickly rebuilds the inside of the body.
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Action
+    useDelay: 0
+
+- type: entity
   id: ActionLimbRestorerImplantNecro
   parent: ActionLimbRestorerImplant
   name: Marker's heartbeat
@@ -183,6 +194,7 @@
     implantAction: ActionLimbRestorerImplant
   - type: LimbRestorer
     charges: 2
+    maxCharges: 2
     autoCrit: true
     health: 0.5
     useSound:
@@ -195,7 +207,6 @@
         Slash: -15
         Piercing: -15
         Heat: -10
-        Cellular: 4
     heal:
     - Bleed
     - Fracture
@@ -210,6 +221,28 @@
     - MissingOrgans
 
 - type: entity
+  id: LimbRestorerImplantSyndicateRefill
+  parent: LimbRestorerImplantSyndicate
+  name: rechargeable emergency reconstruction implant
+  description: A cheap Cybersun bluespace node under the skin. One charge that refills every 3.5 minutes, fires by itself when the wearer goes critical.
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SubdermalImplant
+    implantAction: ActionLimbRestorerImplantRefill
+  - type: LimbRestorer
+    charges: 1
+    recharge: 210
+
+- type: entity
+  id: LimbRestorerImplantRenegadeRefill
+  parent: LimbRestorerImplantSyndicateRefill
+  name: renegade rechargeable autosurgeon implant
+  description: A Renegade's subdermal autosurgeon. One charge that refills every 90 seconds, fires by itself when the wearer goes critical.
+  components:
+  - type: LimbRestorer
+    recharge: 90
+
+- type: entity
   id: LimbRestorerImplantNecro
   name: Marker's heart
   description: A sliver of the Marker sewn under the skin. Two charges, wakes by itself when the wearer goes critical, and even pushes out lost limbs.
@@ -219,6 +252,7 @@
     implantAction: ActionLimbRestorerImplantNecro
   - type: LimbRestorer
     charges: 2
+    maxCharges: 2
     autoCrit: true
     health: 0.5
     regrow: 0.3
@@ -232,7 +266,6 @@
         Blunt: -15
         Slash: -15
         Piercing: -15
-        Cellular: 12
     heal:
     - Bleed
     - Fracture
@@ -257,6 +290,7 @@
     implantAction: ActionLimbRestorerImplant
   - type: LimbRestorer
     charges: 1
+    maxCharges: 1
     autoCrit: true
     health: 0.4
     useSound:
@@ -288,6 +322,14 @@
     implant: LimbRestorerImplantSyndicate
 
 - type: entity
+  id: LimbRestorerImplanterSyndicateRefill
+  suffix: rechargeable emergency reconstruction
+  parent: BaseImplantOnlyImplanterSyndi
+  components:
+  - type: Implanter
+    implant: LimbRestorerImplantSyndicateRefill
+
+- type: entity
   id: LimbRestorerImplanterNecro
   suffix: Marker's heart
   parent: BaseImplantOnlyImplanterSyndi
@@ -302,23 +344,6 @@
   components:
   - type: Implanter
     implant: LimbRestorerImplantPirate
-
-- type: listing
-  id: UplinkLimbRestorerImplant
-  name: uplink-limb-restorer-implant-name
-  description: uplink-limb-restorer-implant-desc
-  productEntity: LimbRestorerImplanterSyndicate
-  icon: { sprite: _DeadSpace/Objects/Medical/limb_restorers.rsi, state: implant }
-  cost:
-    Telecrystal: 7
-  categories:
-  - UplinkImplants
-  conditions:
-  - !type:StoreWhitelistCondition
-    blacklist:
-      tags:
-      - NukeOpsUplink
-      - LoneOpsUplink
 
 - type: listing
   id: UplinkLimbRestorerImplantNuke
@@ -340,13 +365,30 @@
       - LoneOpsUplink
 
 - type: listing
-  id: UplinkLimbRestorerImplantLone
-  name: uplink-limb-restorer-implant-name
-  description: uplink-limb-restorer-implant-desc
-  productEntity: LimbRestorerImplanterSyndicate
+  id: UplinkLimbRestorerImplantRefill
+  name: uplink-limb-restorer-implant-refill-name
+  description: uplink-limb-restorer-implant-refill-desc
+  productEntity: LimbRestorerImplanterSyndicateRefill
   icon: { sprite: _DeadSpace/Objects/Medical/limb_restorers.rsi, state: implant }
   cost:
-    Telecrystal: 10
+    Telecrystal: 6
+  categories:
+  - UplinkImplants
+  conditions:
+  - !type:StoreWhitelistCondition
+    blacklist:
+      tags:
+      - NukeOpsUplink
+      - LoneOpsUplink
+
+- type: listing
+  id: UplinkLimbRestorerImplantRefillLone
+  name: uplink-limb-restorer-implant-refill-name
+  description: uplink-limb-restorer-implant-refill-desc
+  productEntity: LimbRestorerImplanterSyndicateRefill
+  icon: { sprite: _DeadSpace/Objects/Medical/limb_restorers.rsi, state: implant }
+  cost:
+    Telecrystal: 12
   categories:
   - UplinkImplants
   conditions:
@@ -355,27 +397,17 @@
       tags:
       - LoneOpsUplink
 
-- type: listing
-  id: TraitorUltraUplinkLimbRestorerImplant
-  name: uplink-limb-restorer-implant-name
-  description: uplink-limb-restorer-implant-desc
-  productEntity: LimbRestorerImplanterSyndicate
-  icon: { sprite: _DeadSpace/Objects/Medical/limb_restorers.rsi, state: implant }
-  cost:
-    Telecrystal: 12
-  categories:
-  - TraitorUltraUplinkImplants
 
 - type: listing
-  id: UniPhoneUplinkLimbRestorerImplant
-  name: uplink-limb-restorer-implant-name
-  description: uplink-limb-restorer-implant-desc
-  productEntity: LimbRestorerImplanterSyndicate
+  id: TraitorUltraUplinkLimbRestorerImplantRefill
+  name: uplink-limb-restorer-implant-refill-name
+  description: uplink-limb-restorer-implant-refill-desc
+  productEntity: LimbRestorerImplanterSyndicateRefill
   icon: { sprite: _DeadSpace/Objects/Medical/limb_restorers.rsi, state: implant }
   cost:
-    Telecrystal: 12
+    Telecrystal: 6
   categories:
-  - UniPhoneUplinkImplants
+  - TraitorUltraUplinkImplants
 
 - type: listing
   id: UnitologyLimbRestorerImplantList
@@ -433,13 +465,38 @@
   categories:
   - TraitorUltraUplinkChemicals
 
+# The Circle: the Cardinal and the Geist get the necro reliquary (the Geist only one) and the Geist the restorer implant.
 - type: listing
-  id: UniPhoneUplinkLimbRestorer
-  name: uplink-limb-restorer-name
-  description: uplink-limb-restorer-desc
-  productEntity: LimbRestorerSyndicate
+  id: UniPhoneGeistUplinkLimbRestorerNecro
+  name: uplink-limb-restorer-necro-name
+  description: uplink-limb-restorer-necro-desc
+  productEntity: LimbRestorerNecro
   cost:
-    Telecrystal: 10
+    Telecrystal: 6
+  categories:
+  - UniPhoneGeistUplinkImplants
+  conditions:
+  - !type:ListingLimitedStockCondition
+    stock: 1
+
+- type: listing
+  id: UniPhoneGeistUplinkLimbRestorerImplantNecro
+  name: uplink-limb-restorer-implant-necro-name
+  description: uplink-limb-restorer-implant-necro-desc
+  productEntity: LimbRestorerImplanterNecro
+  icon: { sprite: _DeadSpace/Objects/Medical/limb_restorers.rsi, state: implant_necro }
+  cost:
+    Telecrystal: 8
+  categories:
+  - UniPhoneGeistUplinkImplants
+
+- type: listing
+  id: UniPhoneUplinkLimbRestorerNecro
+  name: uplink-limb-restorer-necro-name
+  description: uplink-limb-restorer-necro-desc
+  productEntity: LimbRestorerNecro
+  cost:
+    Telecrystal: 6
   categories:
   - UniPhoneUplinkMedical
 
